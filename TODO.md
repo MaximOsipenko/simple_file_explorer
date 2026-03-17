@@ -1,0 +1,8 @@
+- [ ] figure our file opening on linux
+- [ ] path history
+- [ ] click on path component
+- [ ] path editing
+- [ ] open in vscode button
+- [ ] ? right click menu?
+- [ ] ? clipboard support
+- [ ] ? drag-n-drop support
