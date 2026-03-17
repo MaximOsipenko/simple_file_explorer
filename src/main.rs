@@ -1,20 +1,24 @@
 use eframe::{App, Frame, egui};
 use egui::{CentralPanel, ScrollArea, Sense};
+use std::ffi::OsString;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+
+const INITIAL_CAPACITY: usize = 128;
 
 #[derive(Clone)]
 struct FileEntry {
-    name: String,
-    path: PathBuf,
-    is_dir: bool,
+    display_name: String,
+    name: OsString,
 }
 
 struct FileExplorer {
     style_dirty: bool,
     state_dirty: bool,
     current_dir: PathBuf,
-    entries: Vec<FileEntry>,
+    err_entry: Vec<String>,
+    directories: Vec<FileEntry>,
+    files: Vec<FileEntry>,
     error: Option<String>,
 }
 
@@ -24,7 +28,9 @@ impl FileExplorer {
             style_dirty: true,
             state_dirty: true,
             current_dir: current_dir.into(),
-            entries: Vec::new(),
+            err_entry: Vec::new(),
+            directories: Vec::with_capacity(INITIAL_CAPACITY),
+            files: Vec::with_capacity(INITIAL_CAPACITY),
             error: None,
         }
     }
@@ -44,30 +50,41 @@ impl FileExplorer {
         }
         self.state_dirty = false;
 
-        self.entries.clear();
+        self.directories.clear();
+        self.files.clear();
         self.error = None;
 
-        match fs::read_dir(&self.current_dir) {
-            Ok(read_dir) => {
-                for entry in read_dir.flatten() {
-                    let name = entry.file_name().to_string_lossy().to_string();
-                    let path = entry.path();
-
-                    let is_dir = entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false);
-
-                    self.entries.push(FileEntry { name, path, is_dir });
-                }
-
-                self.entries.sort_by(|a, b| match (a.is_dir, b.is_dir) {
-                    (true, false) => std::cmp::Ordering::Less,
-                    (false, true) => std::cmp::Ordering::Greater,
-                    _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-                });
-            }
+        let read_dir = match fs::read_dir(&self.current_dir) {
+            Ok(v) => v,
             Err(err) => {
                 self.error = Some(format!("Failed to read directory: {}", err));
+                return;
+            }
+        };
+
+        for entry in read_dir.flatten() {
+            let name = entry.file_name();
+            let display_name = name.to_string_lossy().into_owned();
+
+            let Ok(file_type) = entry.file_type() else {
+                self.err_entry.push(display_name);
+                continue;
+            };
+
+            let entry = FileEntry { display_name, name };
+            if file_type.is_dir() {
+                self.directories.push(entry);
+            } else {
+                self.files.push(entry);
             }
         }
+
+        self.err_entry
+            .sort_unstable_by_key(|v| v.to_ascii_lowercase());
+        self.directories
+            .sort_unstable_by_key(|v| v.name.to_ascii_lowercase());
+        self.files
+            .sort_unstable_by_key(|v| v.name.to_ascii_lowercase());
     }
 }
 
@@ -78,9 +95,13 @@ impl App for FileExplorer {
 
         CentralPanel::default().show(ctx, |ui| {
             ui.horizontal(|ui| {
+                if ui.button("↺").clicked() {
+                    self.state_dirty = true;
+                }
+
                 let parent = self.current_dir.parent();
                 let can_go_up = parent.is_some();
-                let up_button = ui.add_enabled(can_go_up, egui::Button::new("⬆ Up"));
+                let up_button = ui.add_enabled(can_go_up, egui::Button::new("⬆"));
                 if up_button.clicked() {
                     self.current_dir = parent.unwrap().to_path_buf();
                     self.state_dirty = true;
@@ -98,24 +119,39 @@ impl App for FileExplorer {
             }
 
             ScrollArea::vertical().show(ui, |ui| {
-                let mut next_path = None;
-                for entry in &self.entries {
+                const DIR_ICON: &str = "📁";
+                const FILE_ICON: &str = "📄";
+
+                for entry in &self.err_entry {
                     ui.horizontal(|ui| {
-                        let icon = if entry.is_dir { "📁" } else { "📄" };
-                        ui.label(icon);
-
-                        let label = egui::Label::new(&entry.name).sense(Sense::click());
-                        let response = ui.add(label);
-
-                        if response.double_clicked() && entry.is_dir {
-                            next_path = Some(&entry.path);
-                        }
+                        ui.label("Error: ");
+                        ui.label(entry);
                     });
                 }
 
-                if let Some(navigate_into) = next_path {
-                    self.current_dir = navigate_into.clone();
+                let mut enter_dir = None;
+                for entry in &self.directories {
+                    ui.horizontal(|ui| {
+                        ui.label(DIR_ICON);
+
+                        let label = egui::Label::new(&entry.display_name).sense(Sense::click());
+                        let response = ui.add(label);
+
+                        if response.double_clicked() {
+                            enter_dir = Some(&entry.name);
+                        }
+                    });
+                }
+                if let Some(enter_dir) = enter_dir {
+                    self.current_dir.push(enter_dir);
                     self.state_dirty = true;
+                }
+
+                for entry in &self.files {
+                    ui.horizontal(|ui| {
+                        ui.label(FILE_ICON);
+                        ui.label(&entry.display_name);
+                    });
                 }
             });
         });
@@ -131,6 +167,6 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "Simple File Explorer",
         options,
-        Box::new(move |_cc|  Ok(Box::new(app))),
+        Box::new(move |_cc| Ok(Box::new(app))),
     )
 }
