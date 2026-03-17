@@ -1,7 +1,5 @@
 use eframe::{App, Frame, egui};
-use egui::{CentralPanel, ScrollArea, Sense};
 use std::ffi::OsString;
-use std::fs;
 use std::path::PathBuf;
 
 const INITIAL_CAPACITY: usize = 128;
@@ -54,7 +52,7 @@ impl FileExplorer {
         self.files.clear();
         self.error = None;
 
-        let read_dir = match fs::read_dir(&self.current_dir) {
+        let read_dir = match std::fs::read_dir(&self.current_dir) {
             Ok(v) => v,
             Err(err) => {
                 self.error = Some(format!("Failed to read directory: {}", err));
@@ -93,7 +91,7 @@ impl App for FileExplorer {
         self.check_style_dirty(ctx);
         self.check_state_dirty();
 
-        CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show(ctx, |ui| {
             ui.horizontal(|ui| {
                 if ui.button("↺").clicked() {
                     self.state_dirty = true;
@@ -118,7 +116,7 @@ impl App for FileExplorer {
                 ui.separator();
             }
 
-            ScrollArea::vertical().show(ui, |ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
                 const DIR_ICON: &str = "📁";
                 const FILE_ICON: &str = "📄";
 
@@ -134,7 +132,8 @@ impl App for FileExplorer {
                     ui.horizontal(|ui| {
                         ui.label(DIR_ICON);
 
-                        let label = egui::Label::new(&entry.display_name).sense(Sense::click());
+                        let label =
+                            egui::Label::new(&entry.display_name).sense(egui::Sense::click());
                         let response = ui.add(label);
 
                         if response.double_clicked() {
@@ -161,6 +160,7 @@ impl App for FileExplorer {
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions::default();
 
+    // TODO: command line arg
     let current_dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
     let app = FileExplorer::new(current_dir);
 
