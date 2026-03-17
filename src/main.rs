@@ -142,22 +142,27 @@ impl App for FileExplorer {
             }
 
             let scroll_area = egui::ScrollArea::vertical().auto_shrink([false, true]);
-            // TODO: show_rows
-            scroll_area.show(ui, |ui| {
+            let row_height = ui.style().spacing.interact_size.y;
+            let total_rows = self.err_entry.len() + self.directories.len() + self.files.len();
+            scroll_area.show_rows(ui, row_height, total_rows, |ui, rows| {
                 let grid = egui::Grid::new("main_grid")
                     .min_col_width(0.0)
+                    .min_row_height(row_height)
                     .striped(true)
+                    .start_row(rows.start)
                     .num_columns(6);
 
                 grid.show(ui, |ui| {
-                    for entry in &self.err_entry {
+                    let mut row_tracker = VisibleRowTracker::new(rows);
+
+                    for entry in row_tracker.iter(&self.err_entry) {
                         ui.colored_label(egui::Color32::RED, "Error: ");
                         ui.label(entry);
                         ui.end_row();
                     }
 
                     let mut enter_dir = None;
-                    for entry in &self.directories {
+                    for entry in row_tracker.iter(&self.directories) {
                         ui.label("📁");
 
                         let label =
@@ -187,7 +192,7 @@ impl App for FileExplorer {
                         self.state_dirty = true;
                     }
 
-                    for entry in &self.files {
+                    for entry in row_tracker.iter(&self.files) {
                         ui.label("📄");
                         ui.label(&entry.display_name);
 
@@ -208,6 +213,44 @@ impl App for FileExplorer {
                 });
             });
         });
+    }
+}
+
+struct VisibleRowTracker {
+    current: usize,
+    visible: std::ops::Range<usize>,
+}
+
+impl VisibleRowTracker {
+    fn new(visible: std::ops::Range<usize>) -> Self {
+        let current = 0;
+        Self { current, visible }
+    }
+
+    fn next_seq(&mut self, len: usize) -> std::ops::Range<usize> {
+        let virtual_start = self.current;
+        let virtual_end = virtual_start + len;
+        self.current += len;
+
+        let real_start = virtual_start.max(self.visible.start);
+        let real_end = virtual_end.min(self.visible.end);
+        if real_start < real_end {
+            let local_start = real_start - virtual_start;
+            let local_end = real_end - virtual_start;
+            local_start..local_end
+        } else {
+            0..0
+        }
+    }
+    
+    fn iter<'items, T>(&mut self, items: &'items [T]) -> &'items [T] {
+        let slice = self.next_seq(items.len());
+        &items[slice]
+    }
+
+    fn iter_mut<'items, T>(&mut self, items: &'items mut [T]) -> &'items mut [T] {
+        let slice = self.next_seq(items.len());
+        &mut items[slice]
     }
 }
 
