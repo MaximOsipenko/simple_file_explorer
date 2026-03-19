@@ -27,9 +27,8 @@ struct FileExplorer {
     style_dirty: bool,
     state_dirty: bool,
 
-    // TODO: rename to current_path
-    current_dir: PathBufWithHistory,
-    current_dir_edit: Option<String>,
+    current_path: PathBufWithHistory,
+    current_path_edit: Option<String>,
 
     err_entry: Vec<String>,
     directories: Vec<DirEntry>,
@@ -38,12 +37,12 @@ struct FileExplorer {
 }
 
 impl FileExplorer {
-    fn new(current_dir: impl Into<PathBuf>) -> Self {
+    fn new(current_path: impl Into<PathBuf>) -> Self {
         Self {
             style_dirty: true,
             state_dirty: true,
-            current_dir: PathBufWithHistory::new(current_dir.into()),
-            current_dir_edit: None,
+            current_path: PathBufWithHistory::new(current_path.into()),
+            current_path_edit: None,
             err_entry: Vec::new(),
             directories: Vec::with_capacity(INITIAL_CAPACITY),
             files: Vec::with_capacity(INITIAL_CAPACITY),
@@ -70,7 +69,7 @@ impl FileExplorer {
         self.files.clear();
         self.error = None;
 
-        let read_dir = match std::fs::read_dir(&self.current_dir) {
+        let read_dir = match std::fs::read_dir(&self.current_path) {
             Ok(v) => v,
             Err(err) => {
                 self.error = Some(format!("Failed to read directory: {}", err));
@@ -127,27 +126,27 @@ impl FileExplorer {
             }
 
             if ui
-                .add_enabled(self.current_dir.has_prev(), egui::Button::new("⬅"))
+                .add_enabled(self.current_path.has_prev(), egui::Button::new("⬅"))
                 .clicked()
             {
-                self.current_dir.set_prev();
+                self.current_path.set_prev();
                 self.state_dirty = true;
             }
 
             if ui
-                .add_enabled(self.current_dir.has_next(), egui::Button::new("➡"))
+                .add_enabled(self.current_path.has_next(), egui::Button::new("➡"))
                 .clicked()
             {
-                self.current_dir.set_next();
+                self.current_path.set_next();
                 self.state_dirty = true;
             }
 
-            let parent = self.current_dir.parent();
+            let parent = self.current_path.parent();
             if ui
                 .add_enabled(parent.is_some(), egui::Button::new("⬆"))
                 .clicked()
             {
-                self.current_dir.set_new(parent.unwrap().to_path_buf());
+                self.current_path.set_new(parent.unwrap().to_path_buf());
                 self.state_dirty = true;
             }
 
@@ -158,12 +157,12 @@ impl FileExplorer {
     }
 
     fn show_current_path(&mut self, ui: &mut egui::Ui) {
-        if let Some(mut current_dir_edit) = self.current_dir_edit.take() {
+        if let Some(mut current_path_edit) = self.current_path_edit.take() {
             let edit_response = ui.add_sized(
                 ui.available_size_before_wrap(),
-                egui::TextEdit::singleline(&mut current_dir_edit),
+                egui::TextEdit::singleline(&mut current_path_edit),
             );
-            let current_dir_edit = current_dir_edit; // unmut
+            let current_path_edit = current_path_edit; // unmut
 
             let lost_focus = edit_response.lost_focus();
             let enter_pressed = ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -175,33 +174,33 @@ impl FileExplorer {
 
             if lost_focus && enter_pressed {
                 // try apply
-                match PathBuf::from(&current_dir_edit).canonicalize() {
-                    Ok(new_cur_dir) => {
-                        if new_cur_dir != *self.current_dir {
-                            self.current_dir.set_new(new_cur_dir);
+                match PathBuf::from(&current_path_edit).canonicalize() {
+                    Ok(new_cur_path) => {
+                        if new_cur_path != *self.current_path {
+                            self.current_path.set_new(new_cur_path);
                         }
                         self.state_dirty = true;
                     }
                     Err(err) => {
                         self.error = Some(format!(
                             "Cannot canonicalize entered path '{}': {}",
-                            current_dir_edit, err
+                            current_path_edit, err
                         ));
                     }
                 }
             } else if lost_focus || esc_pressed {
                 // cancel
-                // self.current_dir_edit = None; // already done by Option::take
+                // self.current_path_edit = None; // already done by Option::take
             } else {
                 // continue
-                self.current_dir_edit = Some(current_dir_edit);
+                self.current_path_edit = Some(current_path_edit);
             }
         } else {
             let full_path_rect = ui.available_rect_before_wrap();
             ui.add_space(ui.spacing().item_spacing.x);
 
             let mut clicked_component = None;
-            for (i, comp) in self.current_dir.components().enumerate() {
+            for (i, comp) in self.current_path.components().enumerate() {
                 let comp_str = comp.as_os_str().to_string_lossy();
                 if ui
                     .add(egui::Label::new(comp_str).sense(egui::Sense::click()))
@@ -215,12 +214,12 @@ impl FileExplorer {
             }
             if let Some(clicked_component) = clicked_component {
                 let new_path = self
-                    .current_dir
+                    .current_path
                     .components()
                     .take(clicked_component + 1)
                     .collect::<PathBuf>();
-                if new_path != *self.current_dir {
-                    self.current_dir.set_new(new_path);
+                if new_path != *self.current_path {
+                    self.current_path.set_new(new_path);
                 }
                 self.state_dirty = true;
             }
@@ -241,7 +240,7 @@ impl FileExplorer {
                 );
             }
             if resp.clicked() {
-                self.current_dir_edit = Some(self.current_dir.to_string_lossy().into_owned());
+                self.current_path_edit = Some(self.current_path.to_string_lossy().into_owned());
             }
         }
     }
@@ -300,9 +299,9 @@ impl FileExplorer {
                     ui.end_row();
                 }
                 if let Some(enter_dir) = enter_dir {
-                    let mut new_cur_dir = self.current_dir.get().to_path_buf();
-                    new_cur_dir.push(enter_dir);
-                    self.current_dir.set_new(new_cur_dir);
+                    let mut new_cur_path = self.current_path.get().to_path_buf();
+                    new_cur_path.push(enter_dir);
+                    self.current_path.set_new(new_cur_path);
                     self.state_dirty = true;
                 }
 
@@ -313,7 +312,7 @@ impl FileExplorer {
                         .add(egui::Label::new(&entry.display_name).sense(egui::Sense::click()))
                         .double_clicked()
                     {
-                        let _ = file_opener::open(self.current_dir.join(&entry.name));
+                        let _ = file_opener::open(self.current_path.join(&entry.name));
                     }
 
                     ui.label(format!("{} bytes", entry.size_bytes));
@@ -395,8 +394,8 @@ impl VisibleRowTracker {
 
 fn main() -> eframe::Result<()> {
     // TODO: command line arg
-    let current_dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
-    let app = FileExplorer::new(current_dir);
+    let current_path = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
+    let app = FileExplorer::new(current_path);
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([1000.0, 700.0]),
