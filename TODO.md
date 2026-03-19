@@ -4,7 +4,7 @@
 - [x] path editing
 - [ ] open in vscode button
 - [ ] command line arg to start in specific cwd
-- [ ] drives display on windows
+- [ ] drives list display on windows
 - [ ] ? right click menu?
-- [ ] ? clipboard support
-- [ ] ? drag-n-drop support
+- [ ] ? clipboard support (copy files)
+- [ ] ? drag-n-drop support (copy/move files)

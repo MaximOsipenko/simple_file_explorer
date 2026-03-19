@@ -7,7 +7,6 @@ mod history;
 
 use history::PathBufWithHistory;
 
-const INITIAL_CAPACITY: usize = 128;
 type DateTime = chrono::DateTime<chrono::Local>;
 
 #[derive(Clone)]
@@ -44,8 +43,8 @@ impl FileExplorer {
             current_path: PathBufWithHistory::new(current_path.into()),
             current_path_edit: None,
             err_entry: Vec::new(),
-            directories: Vec::with_capacity(INITIAL_CAPACITY),
-            files: Vec::with_capacity(INITIAL_CAPACITY),
+            directories: Vec::new(),
+            files: Vec::new(),
             error: None,
         }
     }
@@ -230,7 +229,7 @@ impl FileExplorer {
                 egui::Sense::click() | egui::Sense::hover(),
             );
             if resp.hovered() {
-                let visuals = &ui.style().visuals.widgets.hovered;
+                let visuals = ui.style().visuals.widgets.hovered;
                 ui.painter().rect(
                     full_path_rect,
                     visuals.corner_radius,
