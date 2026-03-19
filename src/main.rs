@@ -152,8 +152,26 @@ impl eframe::App for FileExplorer {
                     self.state_dirty = true;
                 }
 
-                let path_display = self.current_dir.display().to_string();
-                ui.label(&path_display);
+                let mut clicked_component = None;
+                for (i, comp) in self.current_dir.components().enumerate() {
+                    let comp_str = comp.as_os_str().to_string_lossy();
+                    if ui
+                        .add(egui::Label::new(comp_str).sense(egui::Sense::click()))
+                        .clicked()
+                    {
+                        clicked_component = Some(i);
+                    }
+                    if !matches!(&comp, std::path::Component::RootDir) {
+                        ui.label(std::path::MAIN_SEPARATOR_STR);
+                    }
+                }
+                if let Some(clicked_component) = clicked_component {
+                    let new_path = self.current_dir.components().take(clicked_component + 1).collect::<PathBuf>();
+                    if new_path != *self.current_dir {
+                        self.current_dir.set_new(new_path);
+                        self.state_dirty = true;
+                    }
+                }
             });
 
             ui.separator();
