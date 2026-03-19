@@ -26,7 +26,9 @@ struct DirEntry {
 struct FileExplorer {
     style_dirty: bool,
     state_dirty: bool,
+
     current_dir: PathBufWithHistory,
+
     err_entry: Vec<String>,
     directories: Vec<DirEntry>,
     files: Vec<DirEntry>,
@@ -114,152 +116,173 @@ impl FileExplorer {
         self.files
             .sort_unstable_by_key(|v| v.name.to_ascii_lowercase());
     }
+
+    fn show_title_bar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            if ui.button("↺").clicked() {
+                self.state_dirty = true;
+            }
+
+            if ui
+                .add_enabled(self.current_dir.has_prev(), egui::Button::new("⬅"))
+                .clicked()
+            {
+                self.current_dir.set_prev();
+                self.state_dirty = true;
+            }
+
+            if ui
+                .add_enabled(self.current_dir.has_next(), egui::Button::new("➡"))
+                .clicked()
+            {
+                self.current_dir.set_next();
+                self.state_dirty = true;
+            }
+
+            let parent = self.current_dir.parent();
+            if ui
+                .add_enabled(parent.is_some(), egui::Button::new("⬆"))
+                .clicked()
+            {
+                self.current_dir.set_new(parent.unwrap().to_path_buf());
+                self.state_dirty = true;
+            }
+
+            let mut clicked_component = None;
+            for (i, comp) in self.current_dir.components().enumerate() {
+                let comp_str = comp.as_os_str().to_string_lossy();
+                if ui
+                    .add(egui::Label::new(comp_str).sense(egui::Sense::click()))
+                    .clicked()
+                {
+                    clicked_component = Some(i);
+                }
+                if !matches!(&comp, std::path::Component::RootDir) {
+                    ui.label(std::path::MAIN_SEPARATOR_STR);
+                }
+            }
+            if let Some(clicked_component) = clicked_component {
+                let new_path = self
+                    .current_dir
+                    .components()
+                    .take(clicked_component + 1)
+                    .collect::<PathBuf>();
+                if new_path != *self.current_dir {
+                    self.current_dir.set_new(new_path);
+                    self.state_dirty = true;
+                }
+            }
+        });
+
+        ui.separator();
+    }
+
+    fn show_errors(&mut self, ui: &mut egui::Ui) {
+        if let Some(err) = &self.error {
+            ui.colored_label(egui::Color32::RED, err);
+            ui.separator();
+        }
+    }
+
+    fn show_content_table(&mut self, ui: &mut egui::Ui) {
+        let scroll_area = egui::ScrollArea::vertical().auto_shrink([false, true]);
+        let row_height = ui.style().spacing.interact_size.y;
+        let total_rows = self.err_entry.len() + self.directories.len() + self.files.len();
+        scroll_area.show_rows(ui, row_height, total_rows, |ui, rows| {
+            let grid = egui::Grid::new("main_grid")
+                .min_col_width(0.0)
+                .min_row_height(row_height)
+                .striped(true)
+                .start_row(rows.start)
+                .num_columns(6);
+
+            grid.show(ui, |ui| {
+                let mut row_tracker = VisibleRowTracker::new(rows);
+
+                for entry in row_tracker.iter(&self.err_entry) {
+                    ui.colored_label(egui::Color32::RED, "Error: ");
+                    ui.label(entry);
+                    ui.end_row();
+                }
+
+                let mut enter_dir = None;
+                for entry in row_tracker.iter(&self.directories) {
+                    ui.label("📁");
+
+                    if ui
+                        .add(egui::Label::new(&entry.display_name).sense(egui::Sense::click()))
+                        .double_clicked()
+                    {
+                        enter_dir = Some(&entry.name);
+                    }
+
+                    ui.label("");
+                    for tt in [&entry.mtime, &entry.atime, &entry.ctime] {
+                        match tt {
+                            Some(tt) => {
+                                ui.label(tt.format("%Y-%m-%d %H:%M:%S").to_string());
+                            }
+                            None => {
+                                ui.add_enabled(false, egui::Label::new("<no-data>"));
+                            }
+                        }
+                    }
+
+                    ui.end_row();
+                }
+                if let Some(enter_dir) = enter_dir {
+                    let mut new_cur_dir = self.current_dir.get().to_path_buf();
+                    new_cur_dir.push(enter_dir);
+                    self.current_dir.set_new(new_cur_dir);
+                    self.state_dirty = true;
+                }
+
+                for entry in row_tracker.iter(&self.files) {
+                    ui.label("📄");
+
+                    if ui
+                        .add(egui::Label::new(&entry.display_name).sense(egui::Sense::click()))
+                        .double_clicked()
+                    {
+                        let _ = file_opener::open(self.current_dir.join(&entry.name));
+                    }
+
+                    ui.label(format!("{} bytes", entry.size_bytes));
+                    for tt in [&entry.mtime, &entry.atime, &entry.ctime] {
+                        match tt {
+                            Some(tt) => {
+                                ui.label(tt.format("%Y-%m-%d %H:%M:%S").to_string());
+                            }
+                            None => {
+                                ui.add_enabled(false, egui::Label::new("<no-data>"));
+                            }
+                        }
+                    }
+
+                    ui.end_row();
+                }
+            });
+        });
+    }
+
+    fn show(&mut self, ui: &mut egui::Ui) {
+        self.show_title_bar(ui);
+        self.show_errors(ui);
+        self.show_content_table(ui);
+    }
+
+    fn main_ui(&mut self, ctx: &egui::Context) {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            self.show(ui);
+        });
+    }
 }
 
 impl eframe::App for FileExplorer {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.check_style_dirty(ctx);
         self.check_state_dirty();
-
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                if ui.button("↺").clicked() {
-                    self.state_dirty = true;
-                }
-
-                if ui
-                    .add_enabled(self.current_dir.has_prev(), egui::Button::new("⬅"))
-                    .clicked()
-                {
-                    self.current_dir.set_prev();
-                    self.state_dirty = true;
-                }
-
-                if ui
-                    .add_enabled(self.current_dir.has_next(), egui::Button::new("➡"))
-                    .clicked()
-                {
-                    self.current_dir.set_next();
-                    self.state_dirty = true;
-                }
-
-                let parent = self.current_dir.parent();
-                if ui
-                    .add_enabled(parent.is_some(), egui::Button::new("⬆"))
-                    .clicked()
-                {
-                    self.current_dir.set_new(parent.unwrap().to_path_buf());
-                    self.state_dirty = true;
-                }
-
-                let mut clicked_component = None;
-                for (i, comp) in self.current_dir.components().enumerate() {
-                    let comp_str = comp.as_os_str().to_string_lossy();
-                    if ui
-                        .add(egui::Label::new(comp_str).sense(egui::Sense::click()))
-                        .clicked()
-                    {
-                        clicked_component = Some(i);
-                    }
-                    if !matches!(&comp, std::path::Component::RootDir) {
-                        ui.label(std::path::MAIN_SEPARATOR_STR);
-                    }
-                }
-                if let Some(clicked_component) = clicked_component {
-                    let new_path = self.current_dir.components().take(clicked_component + 1).collect::<PathBuf>();
-                    if new_path != *self.current_dir {
-                        self.current_dir.set_new(new_path);
-                        self.state_dirty = true;
-                    }
-                }
-            });
-
-            ui.separator();
-
-            if let Some(err) = &self.error {
-                ui.colored_label(egui::Color32::RED, err);
-                ui.separator();
-            }
-
-            let scroll_area = egui::ScrollArea::vertical().auto_shrink([false, true]);
-            let row_height = ui.style().spacing.interact_size.y;
-            let total_rows = self.err_entry.len() + self.directories.len() + self.files.len();
-            scroll_area.show_rows(ui, row_height, total_rows, |ui, rows| {
-                let grid = egui::Grid::new("main_grid")
-                    .min_col_width(0.0)
-                    .min_row_height(row_height)
-                    .striped(true)
-                    .start_row(rows.start)
-                    .num_columns(6);
-
-                grid.show(ui, |ui| {
-                    let mut row_tracker = VisibleRowTracker::new(rows);
-
-                    for entry in row_tracker.iter(&self.err_entry) {
-                        ui.colored_label(egui::Color32::RED, "Error: ");
-                        ui.label(entry);
-                        ui.end_row();
-                    }
-
-                    let mut enter_dir = None;
-                    for entry in row_tracker.iter(&self.directories) {
-                        ui.label("📁");
-
-                        if ui
-                            .add(egui::Label::new(&entry.display_name).sense(egui::Sense::click()))
-                            .double_clicked()
-                        {
-                            enter_dir = Some(&entry.name);
-                        }
-
-                        ui.label("");
-                        for tt in [&entry.mtime, &entry.atime, &entry.ctime] {
-                            match tt {
-                                Some(tt) => {
-                                    ui.label(tt.format("%Y-%m-%d %H:%M:%S").to_string());
-                                }
-                                None => {
-                                    ui.add_enabled(false, egui::Label::new("<no-data>"));
-                                }
-                            }
-                        }
-
-                        ui.end_row();
-                    }
-                    if let Some(enter_dir) = enter_dir {
-                        let mut new_cur_dir = self.current_dir.get().to_path_buf();
-                        new_cur_dir.push(enter_dir);
-                        self.current_dir.set_new(new_cur_dir);
-                        self.state_dirty = true;
-                    }
-
-                    for entry in row_tracker.iter(&self.files) {
-                        ui.label("📄");
-
-                        if ui
-                            .add(egui::Label::new(&entry.display_name).sense(egui::Sense::click()))
-                            .double_clicked()
-                        {
-                            let _ = file_opener::open(self.current_dir.join(&entry.name));
-                        }
-
-                        ui.label(format!("{} bytes", entry.size_bytes));
-                        for tt in [&entry.mtime, &entry.atime, &entry.ctime] {
-                            match tt {
-                                Some(tt) => {
-                                    ui.label(tt.format("%Y-%m-%d %H:%M:%S").to_string());
-                                }
-                                None => {
-                                    ui.add_enabled(false, egui::Label::new("<no-data>"));
-                                }
-                            }
-                        }
-
-                        ui.end_row();
-                    }
-                });
-            });
-        });
+        self.main_ui(ctx);
     }
 }
 
