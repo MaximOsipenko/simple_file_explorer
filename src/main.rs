@@ -1,6 +1,8 @@
-use eframe::{App, Frame, egui};
+use eframe::egui;
 use std::ffi::OsString;
 use std::path::PathBuf;
+
+mod file_opener;
 
 const INITIAL_CAPACITY: usize = 128;
 type DateTime = chrono::DateTime<chrono::Local>;
@@ -111,8 +113,8 @@ impl FileExplorer {
     }
 }
 
-impl App for FileExplorer {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut Frame) {
+impl eframe::App for FileExplorer {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.check_style_dirty(ctx);
         self.check_state_dirty();
 
@@ -165,11 +167,10 @@ impl App for FileExplorer {
                     for entry in row_tracker.iter(&self.directories) {
                         ui.label("📁");
 
-                        let label =
-                            egui::Label::new(&entry.display_name).sense(egui::Sense::click());
-                        let response = ui.add(label);
-
-                        if response.double_clicked() {
+                        if ui
+                            .add(egui::Label::new(&entry.display_name).sense(egui::Sense::click()))
+                            .double_clicked()
+                        {
                             enter_dir = Some(&entry.name);
                         }
 
@@ -194,7 +195,13 @@ impl App for FileExplorer {
 
                     for entry in row_tracker.iter(&self.files) {
                         ui.label("📄");
-                        ui.label(&entry.display_name);
+
+                        if ui
+                            .add(egui::Label::new(&entry.display_name).sense(egui::Sense::click()))
+                            .double_clicked()
+                        {
+                            let _ = file_opener::open(self.current_dir.join(&entry.name));
+                        }
 
                         ui.label(format!("{} bytes", entry.size_bytes));
                         for tt in [&entry.mtime, &entry.atime, &entry.ctime] {
@@ -242,7 +249,7 @@ impl VisibleRowTracker {
             0..0
         }
     }
-    
+
     fn iter<'items, T>(&mut self, items: &'items [T]) -> &'items [T] {
         let slice = self.next_seq(items.len());
         &items[slice]

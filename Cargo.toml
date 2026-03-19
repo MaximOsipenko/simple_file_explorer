@@ -6,3 +6,4 @@ edition = "2024"
 [dependencies]
 chrono = "0.4"
 eframe = "0.33.3"
+opener = "0.8.4"
