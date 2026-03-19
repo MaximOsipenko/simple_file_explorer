@@ -1,7 +1,7 @@
 - [ ] figure our file opening on linux
 - [x] path history
 - [x] click on path component
-- [ ] path editing
+- [x] path editing
 - [ ] open in vscode button
 - [ ] command line arg to start in specific cwd
 - [ ] drives display on windows

@@ -27,7 +27,9 @@ struct FileExplorer {
     style_dirty: bool,
     state_dirty: bool,
 
+    // TODO: rename to current_path
     current_dir: PathBufWithHistory,
+    current_dir_edit: Option<String>,
 
     err_entry: Vec<String>,
     directories: Vec<DirEntry>,
@@ -41,6 +43,7 @@ impl FileExplorer {
             style_dirty: true,
             state_dirty: true,
             current_dir: PathBufWithHistory::new(current_dir.into()),
+            current_dir_edit: None,
             err_entry: Vec::new(),
             directories: Vec::with_capacity(INITIAL_CAPACITY),
             files: Vec::with_capacity(INITIAL_CAPACITY),
@@ -148,6 +151,55 @@ impl FileExplorer {
                 self.state_dirty = true;
             }
 
+            self.show_current_path(ui);
+        });
+
+        ui.separator();
+    }
+
+    fn show_current_path(&mut self, ui: &mut egui::Ui) {
+        if let Some(mut current_dir_edit) = self.current_dir_edit.take() {
+            let edit_response = ui.add_sized(
+                ui.available_size_before_wrap(),
+                egui::TextEdit::singleline(&mut current_dir_edit),
+            );
+            let current_dir_edit = current_dir_edit; // unmut
+
+            let lost_focus = edit_response.lost_focus();
+            let enter_pressed = ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let esc_pressed = ui.input(|i| i.key_pressed(egui::Key::Escape));
+
+            if !lost_focus {
+                edit_response.request_focus();
+            }
+
+            if lost_focus && enter_pressed {
+                // try apply
+                match PathBuf::from(&current_dir_edit).canonicalize() {
+                    Ok(new_cur_dir) => {
+                        if new_cur_dir != *self.current_dir {
+                            self.current_dir.set_new(new_cur_dir);
+                        }
+                        self.state_dirty = true;
+                    }
+                    Err(err) => {
+                        self.error = Some(format!(
+                            "Cannot canonicalize entered path '{}': {}",
+                            current_dir_edit, err
+                        ));
+                    }
+                }
+            } else if lost_focus || esc_pressed {
+                // cancel
+                // self.current_dir_edit = None; // already done by Option::take
+            } else {
+                // continue
+                self.current_dir_edit = Some(current_dir_edit);
+            }
+        } else {
+            let full_path_rect = ui.available_rect_before_wrap();
+            ui.add_space(ui.spacing().item_spacing.x);
+
             let mut clicked_component = None;
             for (i, comp) in self.current_dir.components().enumerate() {
                 let comp_str = comp.as_os_str().to_string_lossy();
@@ -169,12 +221,29 @@ impl FileExplorer {
                     .collect::<PathBuf>();
                 if new_path != *self.current_dir {
                     self.current_dir.set_new(new_path);
-                    self.state_dirty = true;
                 }
+                self.state_dirty = true;
             }
-        });
 
-        ui.separator();
+            // edit enter zone
+            let resp = ui.allocate_response(
+                ui.available_size_before_wrap(),
+                egui::Sense::click() | egui::Sense::hover(),
+            );
+            if resp.hovered() {
+                let visuals = &ui.style().visuals.widgets.hovered;
+                ui.painter().rect(
+                    full_path_rect,
+                    visuals.corner_radius,
+                    egui::Color32::TRANSPARENT,
+                    visuals.bg_stroke,
+                    egui::StrokeKind::Outside,
+                );
+            }
+            if resp.clicked() {
+                self.current_dir_edit = Some(self.current_dir.to_string_lossy().into_owned());
+            }
+        }
     }
 
     fn show_errors(&mut self, ui: &mut egui::Ui) {
