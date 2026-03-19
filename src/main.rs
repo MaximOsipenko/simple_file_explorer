@@ -3,6 +3,9 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 mod file_opener;
+mod history;
+
+use history::PathBufWithHistory;
 
 const INITIAL_CAPACITY: usize = 128;
 type DateTime = chrono::DateTime<chrono::Local>;
@@ -23,7 +26,7 @@ struct DirEntry {
 struct FileExplorer {
     style_dirty: bool,
     state_dirty: bool,
-    current_dir: PathBuf,
+    current_dir: PathBufWithHistory,
     err_entry: Vec<String>,
     directories: Vec<DirEntry>,
     files: Vec<DirEntry>,
@@ -35,7 +38,7 @@ impl FileExplorer {
         Self {
             style_dirty: true,
             state_dirty: true,
-            current_dir: current_dir.into(),
+            current_dir: PathBufWithHistory::new(current_dir.into()),
             err_entry: Vec::new(),
             directories: Vec::with_capacity(INITIAL_CAPACITY),
             files: Vec::with_capacity(INITIAL_CAPACITY),
@@ -124,11 +127,28 @@ impl eframe::App for FileExplorer {
                     self.state_dirty = true;
                 }
 
+                if ui
+                    .add_enabled(self.current_dir.has_prev(), egui::Button::new("⬅"))
+                    .clicked()
+                {
+                    self.current_dir.set_prev();
+                    self.state_dirty = true;
+                }
+
+                if ui
+                    .add_enabled(self.current_dir.has_next(), egui::Button::new("➡"))
+                    .clicked()
+                {
+                    self.current_dir.set_next();
+                    self.state_dirty = true;
+                }
+
                 let parent = self.current_dir.parent();
-                let can_go_up = parent.is_some();
-                let up_button = ui.add_enabled(can_go_up, egui::Button::new("⬆"));
-                if up_button.clicked() {
-                    self.current_dir = parent.unwrap().to_path_buf();
+                if ui
+                    .add_enabled(parent.is_some(), egui::Button::new("⬆"))
+                    .clicked()
+                {
+                    self.current_dir.set_new(parent.unwrap().to_path_buf());
                     self.state_dirty = true;
                 }
 
@@ -189,7 +209,9 @@ impl eframe::App for FileExplorer {
                         ui.end_row();
                     }
                     if let Some(enter_dir) = enter_dir {
-                        self.current_dir.push(enter_dir);
+                        let mut new_cur_dir = self.current_dir.get().to_path_buf();
+                        new_cur_dir.push(enter_dir);
+                        self.current_dir.set_new(new_cur_dir);
                         self.state_dirty = true;
                     }
 
@@ -262,11 +284,14 @@ impl VisibleRowTracker {
 }
 
 fn main() -> eframe::Result<()> {
-    let options = eframe::NativeOptions::default();
-
     // TODO: command line arg
     let current_dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
     let app = FileExplorer::new(current_dir);
+
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_inner_size([1000.0, 700.0]),
+        ..Default::default()
+    };
 
     eframe::run_native(
         "Simple File Explorer",

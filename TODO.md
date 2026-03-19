@@ -1,8 +1,9 @@
 - [ ] figure our file opening on linux
-- [ ] path history
+- [x] path history
 - [ ] click on path component
 - [ ] path editing
 - [ ] open in vscode button
+- [ ] command line arg to start in specific cwd
 - [ ] ? right click menu?
 - [ ] ? clipboard support
 - [ ] ? drag-n-drop support
