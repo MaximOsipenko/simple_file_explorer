@@ -2,8 +2,8 @@
 - [x] path history
 - [x] click on path component
 - [x] path editing
+- [x] command line arg to start in specific cwd
 - [ ] open in vscode button
-- [ ] command line arg to start in specific cwd
 - [ ] drives list display on windows
 - [ ] ? right click menu?
 - [ ] ? clipboard support (copy files)

@@ -1,3 +1,4 @@
+use anyhow::Context as _;
 use eframe::egui;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -28,11 +29,11 @@ struct FileExplorer {
 
     current_path: PathBufWithHistory,
     current_path_edit: Option<String>,
+    current_error: Option<String>,
 
     err_entry: Vec<String>,
     directories: Vec<DirEntry>,
     files: Vec<DirEntry>,
-    error: Option<String>,
 }
 
 impl FileExplorer {
@@ -42,10 +43,10 @@ impl FileExplorer {
             state_dirty: true,
             current_path: PathBufWithHistory::new(current_path.into()),
             current_path_edit: None,
+            current_error: None,
             err_entry: Vec::new(),
             directories: Vec::new(),
             files: Vec::new(),
-            error: None,
         }
     }
 
@@ -66,12 +67,12 @@ impl FileExplorer {
 
         self.directories.clear();
         self.files.clear();
-        self.error = None;
+        self.current_error = None;
 
         let read_dir = match std::fs::read_dir(&self.current_path) {
             Ok(v) => v,
             Err(err) => {
-                self.error = Some(format!("Failed to read directory: {}", err));
+                self.current_error = Some(format!("Failed to read directory: {}", err));
                 return;
             }
         };
@@ -181,7 +182,7 @@ impl FileExplorer {
                         self.state_dirty = true;
                     }
                     Err(err) => {
-                        self.error = Some(format!(
+                        self.current_error = Some(format!(
                             "Cannot canonicalize entered path '{}': {}",
                             current_path_edit, err
                         ));
@@ -245,7 +246,7 @@ impl FileExplorer {
     }
 
     fn show_errors(&mut self, ui: &mut egui::Ui) {
-        if let Some(err) = &self.error {
+        if let Some(err) = &self.current_error {
             ui.colored_label(egui::Color32::RED, err);
             ui.separator();
         }
@@ -391,9 +392,32 @@ impl VisibleRowTracker {
     }
 }
 
-fn main() -> eframe::Result<()> {
-    // TODO: command line arg
-    let current_path = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
+/// Minimalist file explorer
+#[derive(Debug, clap::Parser)]
+#[command(version, long_about = None)]
+struct Cli {
+    /// Path to start in (uses cwd if not provided).
+    #[arg()]
+    path: Option<PathBuf>,
+}
+
+fn main() -> anyhow::Result<()> {
+    let cli = <Cli as clap::Parser>::parse();
+
+    let current_path = cli
+        .path
+        .as_ref()
+        .map(|cli_path| {
+            // use cli provided path
+            cli_path.canonicalize().with_context(|| {
+                format!("Cannot canonicalize path argument '{}'", cli_path.display())
+            })
+        })
+        .unwrap_or_else(|| {
+            // use default path
+            std::env::current_dir().context("Current working directory in invalid")
+        })?;
+
     let app = FileExplorer::new(current_path);
 
     let options = eframe::NativeOptions {
@@ -406,4 +430,5 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(move |_cc| Ok(Box::new(app))),
     )
+    .map_err(|e| anyhow::anyhow!("eframe run failed: {}", e))
 }
