@@ -3,7 +3,7 @@
 - [x] click on path component
 - [x] path editing
 - [x] command line arg to start in specific cwd
-- [ ] open in vscode button
+- [x] open 'code' button
 - [ ] drives list display on windows
 - [ ] ? right click menu?
 - [ ] ? clipboard support (copy files)

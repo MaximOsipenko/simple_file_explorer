@@ -72,7 +72,8 @@ impl FileExplorer {
         let read_dir = match std::fs::read_dir(&self.current_path) {
             Ok(v) => v,
             Err(err) => {
-                self.current_error = Some(format!("Failed to read directory: {}", err));
+                let err = anyhow::Error::from(err).context("Failed to read directory");
+                self.current_error = Some(err.to_string());
                 return;
             }
         };
@@ -121,6 +122,18 @@ impl FileExplorer {
 
     fn show_title_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
+            if ui.button("code").clicked() {
+                let err = file_opener::exec_detached(
+                    "code",
+                    ["."],
+                    &self.current_path,
+                ).err();
+                if let Some(err) = err {
+                    let err = anyhow::Error::from(err).context("Failed to launch 'code' in the current directory");
+                    self.current_error = Some(err.to_string());
+                }
+            }
+
             if ui.button("↺").clicked() {
                 self.state_dirty = true;
             }
@@ -190,7 +203,7 @@ impl FileExplorer {
                 }
             } else if lost_focus || esc_pressed {
                 // cancel
-                // self.current_path_edit = None; // already done by Option::take
+                debug_assert!(self.current_path_edit.is_none(), "should've been done by Option::take")
             } else {
                 // continue
                 self.current_path_edit = Some(current_path_edit);
