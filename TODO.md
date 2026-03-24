@@ -1,3 +1,5 @@
+- [x] public repo and licensing
+- [ ] find something useful to write in README.md
 - [ ] figure our file opening on linux
 - [x] path history
 - [x] click on path component
